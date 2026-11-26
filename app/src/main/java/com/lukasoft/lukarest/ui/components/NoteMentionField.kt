@@ -1,11 +1,15 @@
 package com.lukasoft.lukarest.ui.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
@@ -13,7 +17,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import com.lukasoft.lukarest.data.api.NoteMentionableUserDto
 import com.lukasoft.lukarest.ui.theme.*
 
@@ -104,18 +116,21 @@ fun NoteMentionField(
     enabled: Boolean = true,
     showSuggestions: Boolean = true
 ) {
-    OutlinedTextField(
-        value = value, onValueChange = onValueChange, enabled = enabled,
-        label = { Text("Not") }, minLines = 3, maxLines = 8,
-        supportingText = { Text("Birinden bahsetmek için @ yazın. ${value.text.length}/2000") },
-        isError = value.text.length > 2000,
-        visualTransformation = {
-            val mentions = displayMentions(it.text, people)
-            TransformedText(highlightedNote(it.text, mentions), mentionOffsetMapping(mentions))
-        },
-        modifier = Modifier.fillMaxWidth()
-    )
-    if (showSuggestions) NoteMentionSuggestions(value, onValueChange, people, loading, error, onRetry, enabled)
+    val mentionRange = if (value.selection.collapsed) activeNoteMention(value.text, value.selection.start) else null
+    Box(Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = value, onValueChange = onValueChange, enabled = enabled,
+            label = { Text("Not") }, minLines = 3, maxLines = 8,
+            supportingText = { Text("Birinden bahsetmek için @ yazın. ${value.text.length}/2000") },
+            isError = value.text.length > 2000,
+            visualTransformation = if (mentionRange != null) VisualTransformation.None else VisualTransformation {
+                val mentions = displayMentions(it.text, people)
+                TransformedText(highlightedNote(it.text, mentions), mentionOffsetMapping(mentions))
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (showSuggestions) NoteMentionSuggestions(value, onValueChange, people, loading, error, onRetry, enabled)
+    }
 }
 
 @Composable
@@ -135,12 +150,40 @@ fun NoteMentionSuggestions(
     }
     val showEveryone = query != null && listOf("all", "herkes", "everyone", "Herkes").any { it.startsWith(query, ignoreCase = true) }
     if (range == null) return
-        Surface(shape = MaterialTheme.shapes.medium, color = White, tonalElevation = 2.dp) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+    val density = LocalDensity.current
+    val imeBottom = WindowInsets.ime.getBottom(density)
+    val positionProvider = remember(imeBottom) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val visibleBottom = windowSize.height - imeBottom
+                val below = anchorBounds.bottom
+                val y = if (below + popupContentSize.height <= visibleBottom) below
+                else (visibleBottom - popupContentSize.height - 12).coerceAtLeast(0)
+                val x = anchorBounds.left.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+                return IntOffset(x, y)
+            }
+        }
+    }
+    Popup(
+        popupPositionProvider = positionProvider,
+        properties = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false, clippingEnabled = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(max = 240.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = White,
+            shadowElevation = 8.dp
+        ) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 Text("Personel ve patronlar", style = MaterialTheme.typography.labelMedium, color = TextMuted, modifier = Modifier.padding(12.dp))
                 when {
-                    loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    error != null -> {
+                    people.isEmpty() && loading -> Text("Kişiler yükleniyor…", color = TextMuted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                    error != null && people.isEmpty() -> {
                         Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp))
                         TextButton(onClick = onRetry, enabled = enabled) { Text("Kişileri tekrar yükle") }
                     }
@@ -149,22 +192,26 @@ fun NoteMentionSuggestions(
                         val options = (if (showEveryone) listOf("all" to "Herkes") else emptyList()) +
                             matches.map { it.handle to it.fullName }
                         options.forEach { (handle, name) ->
-                            TextButton(
-                                enabled = enabled,
-                                modifier = Modifier.heightIn(min = 48.dp),
-                                onClick = {
-                                    val replacement = "@$handle "
-                                    val end = value.selection.start
-                                    val tailEnd = value.text.indexOfFirstFrom(end) { !it.isLetterOrDigit() && it !in "_." }
-                                    val text = value.text.replaceRange(range.first, tailEnd, replacement)
-                                    onValueChange(TextFieldValue(text, TextRange(range.first + replacement.length)))
-                                }
-                            ) { Text(name) }
+                            Text(
+                                name,
+                                color = TextMain,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = enabled) {
+                                        val replacement = "@$handle "
+                                        val end = value.selection.start
+                                        val tailEnd = value.text.indexOfFirstFrom(end) { !it.isLetterOrDigit() && it !in "_." }
+                                        val text = value.text.replaceRange(range.first, tailEnd, replacement)
+                                        onValueChange(TextFieldValue(text, TextRange(range.first + replacement.length)))
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 14.dp)
+                            )
                         }
                     }
                 }
             }
         }
+    }
 }
 
 private fun String.indexOfFirstFrom(start: Int, predicate: (Char) -> Boolean): Int {

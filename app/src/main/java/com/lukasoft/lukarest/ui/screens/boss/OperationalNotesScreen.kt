@@ -265,10 +265,9 @@ private fun NoteEditor(
                     )
                     OutlinedTextField(count, { count = it.filter(Char::isDigit).take(3) }, label = { Text("Kişi sayısı") }, enabled = !saving, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
-                NoteMentionField(content, { content = it }, people, peopleLoading, peopleError, onRetryPeople, enabled = !saving, showSuggestions = false)
+                NoteMentionField(content, { content = it }, people, peopleLoading, peopleError, onRetryPeople, enabled = !saving)
                 saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
-            NoteMentionSuggestions(content, { content = it }, people, peopleLoading, peopleError, onRetryPeople, enabled = !saving)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { dismiss() }, enabled = !saving, modifier = Modifier.weight(1f)) { Text("Vazgeç") }
                 Button(onClick = {
