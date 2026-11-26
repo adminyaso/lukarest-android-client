@@ -32,6 +32,7 @@ fun TaskExecutionDto.toTaskItem(assignedTo: String = "", shiftShortCode: String 
         completionRule = completionRule ?: "Each",
         requiredCount = requiredCount ?: 1,
         completedCount = completedCount ?: if (taskStatus == TaskStatus.DONE) 1 else 0,
-        status = taskStatus
+        status = taskStatus,
+        reminderArmed = reminderArmed
     )
 }

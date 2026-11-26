@@ -26,6 +26,7 @@ import com.lukasoft.lukarest.ui.components.LukaCard
 import com.lukasoft.lukarest.ui.components.PullToRefreshBox
 import com.lukasoft.lukarest.ui.components.StatusPill
 import com.lukasoft.lukarest.ui.components.TopPill
+import com.lukasoft.lukarest.ui.components.requestTypeLabel
 import com.lukasoft.lukarest.ui.theme.*
 import com.lukasoft.lukarest.ui.viewmodel.LukaViewModel
 import kotlinx.coroutines.delay
@@ -37,10 +38,14 @@ fun BossRequestsScreen(
     onNavigateToRequestDetail: (String) -> Unit,
     onLogout: () -> Unit,
     onOpenNotifications: () -> Unit = {},
-    onOpenNotes: () -> Unit = {}
+    onOpenNotes: () -> Unit = {},
+    onNavigateToShifts: () -> Unit = {},
+    onNavigateToTasks: () -> Unit = {},
+    onNavigateToStaff: () -> Unit = {},
+    onNavigateToBranches: () -> Unit = {},
+    onSwitchBranch: () -> Unit = {}
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    val isOwner by AuthStore.globalRole.collectAsState()
     var serverRequests by remember { mutableStateOf<List<StaffRequestListItemDto>>(emptyList()) }
     var filter by remember { mutableStateOf("all") } // "all", "pending", "approved", "rejected"
     val coroutineScope = rememberCoroutineScope()
@@ -94,14 +99,20 @@ fun BossRequestsScreen(
                     onActionClick = { menuOpen = true }
                 )
                 Box(Modifier.align(Alignment.BottomEnd)) {
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = White) {
-                        DropdownMenuItem(text = { Text("Bildirimler") }, onClick = { menuOpen = false; onOpenNotifications() })
-                        DropdownMenuItem(text = { Text("Operasyon defteri") }, onClick = { menuOpen = false; onOpenNotes() })
-                        if (isOwner == "CompanyOwner") {
-                            HorizontalDivider()
-                            DropdownMenuItem(text = { Text("Çıkış yap", color = PillErr.fg) }, onClick = { menuOpen = false; onLogout() })
-                        }
-                    }
+                    BossManagementMenu(
+                        expanded = menuOpen,
+                        branchName = AuthStore.activeBranchName.collectAsState().value,
+                        onDismiss = { menuOpen = false },
+                        onShifts = onNavigateToShifts,
+                        onTasks = onNavigateToTasks,
+                        onRequests = {},
+                        onStaff = onNavigateToStaff,
+                        onNotes = onOpenNotes,
+                        onNotifications = onOpenNotifications,
+                        onBranches = onNavigateToBranches,
+                        onSwitchBranch = onSwitchBranch,
+                        onLogout = onLogout
+                    )
                 }
             }
         },
@@ -186,16 +197,7 @@ fun BossRequestsScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(text = req.staffFullName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextMain)
                                         Text(
-                                            text = when (req.requestType) {
-                                                "ShiftHourChange" -> "Vardiya Saati Değişikliği"
-                                                "WeeklyOffDayChange" -> "Haftalık İzin Değişimi"
-                                                "AnnualLeave" -> "Yıllık İzin Talebi"
-                                                "ExcusedLeave" -> "Mazeret İzni"
-                                                "StockDepletion" -> "Stok Tükenme Bildirimi"
-                                                "EquipmentFault" -> "Ekipman Arızası"
-                                                "GeneralNeed" -> "Genel ihtiyaç"
-                                                else -> req.requestType
-                                            },
+                                            text = requestTypeLabel(req.requestType),
                                             fontSize = 12.sp,
                                             color = TextMuted
                                         )

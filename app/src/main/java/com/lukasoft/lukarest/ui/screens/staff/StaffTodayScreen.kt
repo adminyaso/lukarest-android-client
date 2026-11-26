@@ -60,6 +60,13 @@ fun StaffTodayScreen(
     var isAttendanceActionLoading by remember { mutableStateOf(false) }
     var loadErrors by remember { mutableStateOf(emptySet<String>()) }
     var clockInError by remember { mutableStateOf<String?>(null) }
+    var operationNotes by remember { mutableStateOf<List<com.lukasoft.lukarest.data.api.OperationalNoteDto>>(emptyList()) }
+    var hiddenNotes by remember(todayIso) {
+        mutableStateOf(
+            context.getSharedPreferences("luka_operation_cards", android.content.Context.MODE_PRIVATE)
+                .getStringSet(todayIso, emptySet()).orEmpty()
+        )
+    }
     val breakStartedAt = attendanceData?.breaks?.lastOrNull { it.endUtc == null }?.startUtc
     val breakMinutes by produceState(0L, breakStartedAt) {
         val start = breakStartedAt?.let(DateUtils::utcTimestampMillis) ?: return@produceState
@@ -111,6 +118,17 @@ fun StaffTodayScreen(
                 }
             } catch (_: Exception) {
                 failedSections += "Puantaj"
+            }
+
+            try {
+                val notes = ApiClient.operationalNotesService.getNotes(todayIso)
+                if (notes.isSuccessful) {
+                    operationNotes = notes.body().orEmpty().filter { note ->
+                        val end = note.endDate ?: note.targetDate
+                        note.targetDate <= todayIso && end >= todayIso
+                    }
+                }
+            } catch (_: Exception) {
             } finally {
                 loadErrors = failedSections
                 isLoading = false
@@ -150,10 +168,12 @@ fun StaffTodayScreen(
                     attendanceData = res.body()
                     LukaFeedback.show("Vardiya tamamlandı!")
                 } else {
-                    LukaFeedback.show("Çıkış yapılamadı: ${res.code()}")
+                    LukaFeedback.show(com.lukasoft.lukarest.data.api.apiErrorMessage(
+                        res.errorBody()?.string(), "Çıkış yapılamadı. Tekrar deneyin."
+                    ))
                 }
-            } catch (e: Exception) {
-                LukaFeedback.show("Hata: ${e.localizedMessage}")
+            } catch (_: java.io.IOException) {
+                LukaFeedback.show("Bağlantı kurulamadı. Çıkışı tekrar deneyin.")
             } finally {
                 isAttendanceActionLoading = false
                 loadTodayData()
@@ -170,10 +190,12 @@ fun StaffTodayScreen(
                     attendanceData = res.body()
                     LukaFeedback.show("Mola başladı!")
                 } else {
-                    LukaFeedback.show("Mola başlatılamadı: ${res.code()}")
+                    LukaFeedback.show(com.lukasoft.lukarest.data.api.apiErrorMessage(
+                        res.errorBody()?.string(), "Mola başlatılamadı. Tekrar deneyin."
+                    ))
                 }
-            } catch (e: Exception) {
-                LukaFeedback.show("Hata: ${e.localizedMessage}")
+            } catch (_: java.io.IOException) {
+                LukaFeedback.show("Bağlantı kurulamadı. Molayı tekrar başlatmayı deneyin.")
             } finally {
                 isAttendanceActionLoading = false
                 loadTodayData()
@@ -190,10 +212,12 @@ fun StaffTodayScreen(
                     attendanceData = res.body()
                     LukaFeedback.show("Mola bitti!")
                 } else {
-                    LukaFeedback.show("Mola bitirilemedi: ${res.code()}")
+                    LukaFeedback.show(com.lukasoft.lukarest.data.api.apiErrorMessage(
+                        res.errorBody()?.string(), "Mola bitirilemedi. Tekrar deneyin."
+                    ))
                 }
-            } catch (e: Exception) {
-                LukaFeedback.show("Hata: ${e.localizedMessage}")
+            } catch (_: java.io.IOException) {
+                LukaFeedback.show("Bağlantı kurulamadı. Molayı tekrar bitirmeyi deneyin.")
             } finally {
                 isAttendanceActionLoading = false
                 loadTodayData()
@@ -237,6 +261,26 @@ fun StaffTodayScreen(
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+            val visibleNotes = operationNotes.filter { it.id !in hiddenNotes }
+            items(visibleNotes, key = { "note-${it.id}" }) { note ->
+                LukaCard(modifier = Modifier.clickable {
+                    val next = hiddenNotes + note.id
+                    hiddenNotes = next
+                    context.getSharedPreferences("luka_operation_cards", android.content.Context.MODE_PRIVATE)
+                        .edit().putStringSet(todayIso, next).apply()
+                }) {
+                    Text(
+                        when (note.category) {
+                            "Reservation" -> "Rezervasyon"
+                            "DailyNotice" -> "Duyuru"
+                            else -> "Özel"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        color = StaffGradStart
+                    )
+                    Text(noteDisplayText(note.noteContent), color = TextMain, maxLines = 2)
+                }
+            }
             if (loadErrors.isNotEmpty()) {
                 item {
                     LukaCard {

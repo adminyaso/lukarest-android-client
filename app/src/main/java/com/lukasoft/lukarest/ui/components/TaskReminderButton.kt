@@ -12,10 +12,10 @@ import com.lukasoft.lukarest.data.api.ApiClient
 import kotlinx.coroutines.launch
 
 @Composable
-fun TaskReminderButton(taskId: String) {
+fun TaskReminderButton(taskId: String, initiallyArmed: Boolean = false) {
     val scope = rememberCoroutineScope()
     var busy by remember(taskId) { mutableStateOf(false) }
-    var armed by remember(taskId) { mutableStateOf(false) }
+    var armed by remember(taskId, initiallyArmed) { mutableStateOf(initiallyArmed) }
     var error by remember(taskId) { mutableStateOf<String?>(null) }
     Column(horizontalAlignment = Alignment.End) {
     TextButton(enabled = !busy && !armed, onClick = {

@@ -139,6 +139,13 @@ data class ShiftCycleDto(
     @SerializedName("rules") val rules: List<CycleDayRuleDto>
 )
 
+data class CreateShiftCycleCommand(
+    @SerializedName("name") val name: String,
+    @SerializedName("cycleLengthDays") val cycleLengthDays: Int,
+    @SerializedName("description") val description: String,
+    @SerializedName("rules") val rules: List<CycleDayRuleDto>
+)
+
 data class MaterializeCycleCommand(
     @SerializedName("cycleTemplateId") val cycleTemplateId: String,
     @SerializedName("userId") val userId: String,
@@ -213,6 +220,9 @@ interface ShiftsService {
     @GET("/api/v1/shifts/cycles")
     suspend fun getCycles(): Response<List<ShiftCycleDto>>
 
+    @POST("/api/v1/shifts/cycles")
+    suspend fun createCycle(@Body body: CreateShiftCycleCommand): Response<String>
+
     @POST("/api/v1/shifts/cycles/materialize")
     suspend fun materializeCycle(@Body body: MaterializeCycleCommand): Response<Int>
 
@@ -280,7 +290,8 @@ data class TaskExecutionDto(
     @SerializedName("media") val media: List<TaskMediaDto>? = emptyList(),
     @SerializedName("completionRule") val completionRule: String? = null,
     @SerializedName("requiredCount") val requiredCount: Int? = null,
-    @SerializedName("completedCount") val completedCount: Int? = null
+    @SerializedName("completedCount") val completedCount: Int? = null,
+    @SerializedName("reminderArmed") val reminderArmed: Boolean = false
 )
 
 data class TaskMediaDto(
@@ -288,7 +299,8 @@ data class TaskMediaDto(
     @SerializedName("mediaUrl") val mediaUrl: String,
     @SerializedName("mediaType") val mediaType: String,
     @SerializedName("fileSizeBytes") val fileSizeBytes: Long,
-    @SerializedName("uploadedAtUtc") val uploadedAtUtc: String
+    @SerializedName("uploadedAtUtc") val uploadedAtUtc: String,
+    @SerializedName("submissionIndex") val submissionIndex: Int = 1
 )
 
 data class MyTasksResponseDto(

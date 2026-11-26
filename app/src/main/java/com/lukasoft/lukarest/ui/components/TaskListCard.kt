@@ -76,7 +76,7 @@ fun TaskListCard(
                             Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = StaffGradStart, modifier = Modifier.size(14.dp))
                         }
                     }
-                    TaskReminderButton(task.id)
+                    TaskReminderButton(task.id, task.reminderArmed)
                 }
             }
         }

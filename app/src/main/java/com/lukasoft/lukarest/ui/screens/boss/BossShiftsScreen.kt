@@ -51,6 +51,7 @@ private sealed interface ShiftPanel {
     data class Repeat(val person: ShiftMatrixRowDto) : ShiftPanel
     data object Tools : ShiftPanel
     data object Bulk : ShiftPanel
+    data object Cycle : ShiftPanel
     data object Clear : ShiftPanel
 }
 
@@ -265,8 +266,14 @@ private fun WeeklyShiftPlanner(onNavigateToAddShift: () -> Unit) {
                         ShiftPanel.Bulk -> BulkEditor(matrix?.rows.orEmpty(), templates, week, dateRange, saving, actionError) { command ->
                             save("Vardiyalar atandı.") { service.bulkAssign(command) }
                         }
+                        ShiftPanel.Cycle -> CycleEditor(templates, saving, actionError) { command ->
+                            save("Tekrarlayan düzen kaydedildi.") { service.createCycle(command) }
+                        }
                         ShiftPanel.Tools -> {
                             SheetHeading("Plan araçları", dateRange)
+                            ChoiceRow("Tekrarlayan düzen oluştur", "Haftalık ata listesine 7 günlük bir cycle ekle.", false, true) {
+                                panel = ShiftPanel.Cycle
+                            }
                             ChoiceRow("Toplu vardiya ata", "Seçilen ekibe aynı vardiyayı yaz.", false, true) {
                                 panel = ShiftPanel.Bulk
                             }
@@ -560,11 +567,13 @@ private fun RepeatEditor(
         else -> {
             val byIndex = cycle.rules.associateBy { it.dayIndex }
             Text(cycle.name, style = MaterialTheme.typography.titleMedium)
-            TextButton(enabled = !saving, onClick = { chosen = null }) { Text("Düzeni değiştir") }
-            Text("İlk gün · ${ruleTitle(byIndex[firstDay], byTemplateId)}")
-            TextButton(enabled = !saving, onClick = { chooseStart = !chooseStart }) {
-                Text(if (chooseStart) "Başlangıç seçimini kapat" else "Başlangıcı değiştir")
-            }
+            ChoiceRow("Düzeni değiştir", "Başka bir tekrarlayan düzen seç.", false, !saving) { chosen = null }
+            ChoiceRow(
+                if (chooseStart) "Başlangıç seçimini kapat" else "Başlangıcı değiştir",
+                "İlk gün · ${ruleTitle(byIndex[firstDay], byTemplateId)}",
+                chooseStart,
+                !saving
+            ) { chooseStart = !chooseStart }
             if (chooseStart) cycle.rules.sortedBy { it.dayIndex }.forEach { rule ->
                 ChoiceRow("${rule.dayIndex}. gün · ${ruleTitle(rule, byTemplateId)}", null,
                     firstDay == rule.dayIndex, !saving) {
@@ -618,6 +627,71 @@ private fun RepeatEditor(
                 onSave(MaterializeCycleCommand(cycle.id, person.userId, startDate, endDate, firstDay))
             }
         }
+    }
+}
+
+@Composable
+private fun CycleEditor(
+    templates: List<ShiftTemplateDto>,
+    saving: Boolean,
+    error: String?,
+    onSave: (CreateShiftCycleCommand) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var openDay by remember { mutableIntStateOf(0) }
+    val days = remember { mutableStateListOf<String?>(null, null, null, null, null, null, null) }
+    val byId = templates.associateBy { it.id }
+
+    SheetHeading("Tekrarlayan düzen", "7 gün · Haftalık ata bu listeyi kullanır")
+    OutlinedTextField(
+        value = name,
+        onValueChange = { name = it.take(200) },
+        label = { Text("Düzen adı") },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        enabled = !saving
+    )
+    OutlinedTextField(
+        value = description,
+        onValueChange = { description = it.take(2000) },
+        label = { Text("Açıklama (isteğe bağlı)") },
+        modifier = Modifier.fillMaxWidth(),
+        enabled = !saving
+    )
+    if (templates.isEmpty()) {
+        Text("Önce bir vardiya şablonu oluştur. Günlere şablon veya izin günü seçilir.")
+    }
+    Text("Günler", style = MaterialTheme.typography.titleSmall)
+    days.forEachIndexed { index, selection ->
+        val picked = when (selection) {
+            null -> "Henüz seçilmedi"
+            "off" -> "İzin günü"
+            else -> byId[selection]?.let { "${it.name} · ${timeRange(it.startTime, it.endTime)}" } ?: "Vardiya"
+        }
+        ChoiceRow("${index + 1}. gün", picked, openDay == index, !saving) { openDay = index }
+        if (openDay == index) {
+            templates.forEach { template ->
+                ChoiceRow(template.name, timeRange(template.startTime, template.endTime), selection == template.id, !saving) {
+                    days[index] = template.id
+                }
+            }
+            ChoiceRow("İzin günü", "Bu gün için çalışma planlanmaz.", selection == "off", !saving) {
+                days[index] = "off"
+            }
+        }
+    }
+    val ready = name.isNotBlank() && days.all { it != null } && templates.isNotEmpty()
+    SavePlanButton("Düzeni kaydet", saving, ready, error) {
+        val rules = days.mapIndexed { index, selection ->
+            val off = selection == "off"
+            CycleDayRuleDto(
+                dayIndex = index + 1,
+                shiftTemplateId = selection.takeUnless { off },
+                isOffDay = off
+            )
+        }
+        onSave(CreateShiftCycleCommand(name.trim(), rules.size, description.trim(), rules))
     }
 }
 

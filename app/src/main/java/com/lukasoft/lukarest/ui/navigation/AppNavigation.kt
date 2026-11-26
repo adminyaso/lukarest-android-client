@@ -109,7 +109,8 @@ fun AppNavigation(
         }
         val destination = when (type) {
             "request.mentioned" -> if (role == AppRole.STAFF) Screen.StaffRequests.route else if (validId) Screen.BossRequestDetail.createRoute(id) else null
-            "task.approval_rejected", "task.due_soon", "task.critical_open", "task.approval_expired" -> if (role == AppRole.STAFF) Screen.StaffTasks.route else Screen.BossTasks.route
+            "task.approval_rejected", "task.due_soon", "task.critical_open", "task.approval_expired", "task.started", "task.failed" -> if (role == AppRole.STAFF) Screen.StaffTasks.route else Screen.BossTasks.route
+            "attendance.late", "attendance.early" -> if (role == AppRole.BOSS) Screen.BossDashboard.route else Screen.StaffToday.route
             "shift.coverage_gap" -> if (role == AppRole.BOSS) Screen.BossShifts.route else Screen.StaffShifts.route
             "staff_request.created" -> if (role == AppRole.BOSS && validId)
                 Screen.BossRequestDetail.createRoute(id) else null
@@ -139,10 +140,18 @@ fun AppNavigation(
                     items = staffNavItems,
                     currentRoute = currentRoute,
                     onNavigate = { route ->
-                        navController.navigate(route) {
-                            popUpTo(Screen.StaffToday.route) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
+                        if (route == Screen.StaffToday.route) {
+                            if (!navController.popBackStack(Screen.StaffToday.route, inclusive = false)) {
+                                navController.navigate(Screen.StaffToday.route) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        } else {
+                            navController.navigate(route) {
+                                popUpTo(Screen.StaffToday.route) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
                         }
                     },
                     activeColor = StaffGradStart
@@ -419,6 +428,11 @@ fun AppNavigation(
                     viewModel = viewModel,
                     onOpenNotifications = openNotifications,
                     onOpenNotes = { navController.navigate(Screen.OperationalNotes.route) },
+                    onNavigateToShifts = { navController.navigate(Screen.BossShifts.route) },
+                    onNavigateToTasks = { navController.navigate(Screen.BossTasks.route) },
+                    onNavigateToStaff = { navController.navigate("boss/staff") },
+                    onNavigateToBranches = { navController.navigate(Screen.BossBranches.route) },
+                    onSwitchBranch = { navController.navigate(Screen.BossDashboard.route) },
                     onNavigateToRequestDetail = { reqId ->
                         navController.navigate(Screen.BossRequestDetail.createRoute(reqId))
                     },

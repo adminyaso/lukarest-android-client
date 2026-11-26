@@ -41,7 +41,7 @@ private fun displayMentions(text: String, people: List<NoteMentionableUserDto>):
         if (text.getOrNull(match.range.last + 1) == '@') return@mapNotNull null
         val handle = match.groupValues[1].trimEnd('.')
         val label = when {
-            handle.equals("all", ignoreCase = true) -> "Herkes"
+            handle.equals("all", ignoreCase = true) || handle.equals("herkes", ignoreCase = true) || handle.equals("everyone", ignoreCase = true) -> "Herkes"
             handle.lowercase() in names -> names.getValue(handle.lowercase())
             generatedHandleSuffix.containsMatchIn(handle) -> handle.replace(generatedHandleSuffix, "").replace('.', ' ')
             else -> return@mapNotNull null
@@ -101,14 +101,9 @@ fun NoteMentionField(
     loading: Boolean,
     error: String?,
     onRetry: () -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    showSuggestions: Boolean = true
 ) {
-    val range = if (value.selection.collapsed) activeNoteMention(value.text, value.selection.start) else null
-    val query = range?.let { value.text.substring(it.first + 1, value.selection.start) }
-    val matches = if (query == null) emptyList() else people.filter {
-        it.fullName.contains(query, ignoreCase = true) || it.handle.contains(query, ignoreCase = true)
-    }
-    val showEveryone = query != null && ("all".startsWith(query, ignoreCase = true) || "Herkes".startsWith(query, ignoreCase = true))
     OutlinedTextField(
         value = value, onValueChange = onValueChange, enabled = enabled,
         label = { Text("Not") }, minLines = 3, maxLines = 8,
@@ -120,7 +115,26 @@ fun NoteMentionField(
         },
         modifier = Modifier.fillMaxWidth()
     )
-    if (range != null) {
+    if (showSuggestions) NoteMentionSuggestions(value, onValueChange, people, loading, error, onRetry, enabled)
+}
+
+@Composable
+fun NoteMentionSuggestions(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    people: List<NoteMentionableUserDto>,
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    enabled: Boolean = true
+) {
+    val range = if (value.selection.collapsed) activeNoteMention(value.text, value.selection.start) else null
+    val query = range?.let { value.text.substring(it.first + 1, value.selection.start) }
+    val matches = if (query == null) emptyList() else people.filter {
+        it.fullName.contains(query, ignoreCase = true) || it.handle.contains(query, ignoreCase = true)
+    }
+    val showEveryone = query != null && listOf("all", "herkes", "everyone", "Herkes").any { it.startsWith(query, ignoreCase = true) }
+    if (range == null) return
         Surface(shape = MaterialTheme.shapes.medium, color = White, tonalElevation = 2.dp) {
             Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
                 Text("Personel ve patronlar", style = MaterialTheme.typography.labelMedium, color = TextMuted, modifier = Modifier.padding(12.dp))
@@ -151,7 +165,6 @@ fun NoteMentionField(
                 }
             }
         }
-    }
 }
 
 private fun String.indexOfFirstFrom(start: Int, predicate: (Char) -> Boolean): Int {

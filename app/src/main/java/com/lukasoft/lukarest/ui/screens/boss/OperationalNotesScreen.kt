@@ -32,7 +32,19 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.Locale
 
-private val noteCategories = linkedMapOf("Reservation" to "Rezervasyon", "DailyNotice" to "Duyuru", "HandoverNote" to "Devir teslim")
+private val noteCategories = linkedMapOf("Reservation" to "Rezervasyon", "DailyNotice" to "Duyuru", "HandoverNote" to "Özel")
+
+private fun OperationalNoteDto.covers(day: String): Boolean {
+    val end = endDate ?: targetDate
+    return targetDate <= day && end >= day
+}
+
+private fun phoneDigits(raw: String) = raw.filterIndexed { index, char -> char.isDigit() || (index == 0 && char == '+') }.take(13)
+
+private fun turkishMobile(input: String): Boolean {
+    val compact = input.replace(" ", "").replace("-", "")
+    return Regex("^(\\+90|0)?5\\d{9}$").matches(compact)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,7 +111,7 @@ fun OperationalNotesScreen(onNavigateBack: () -> Unit, initialNoteId: String? = 
         } catch (_: IOException) { error = "Sunucuya ulaşılamadı. Bağlantınızı kontrol edin."
         } finally { loading = false }
     }
-    val notesForDate = notes.filter { it.targetDate == date }
+    val notesForDate = notes.filter { it.covers(date) }
     val visible = notesForDate.filter { it.category == category }.sortedWith(compareByDescending<OperationalNoteDto> { it.id == highlightedId }.thenByDescending { it.createdAtUtc })
     val userId = me?.userId
     val manager = me?.globalRole == "CompanyOwner" || me?.roleInBranch in listOf("Owner", "GeneralManager", "ShiftSupervisor")
@@ -161,7 +173,7 @@ fun OperationalNotesScreen(onNavigateBack: () -> Unit, initialNoteId: String? = 
                             if (note.category == "Reservation") {
                                 Spacer(Modifier.height(8.dp))
                                 Text("${note.guestName} · ${note.guestCount} kişi", style = MaterialTheme.typography.titleMedium, color = TextMain)
-                                Text(listOfNotNull(note.guestPhone, note.tableNo?.let { "Masa $it" }).joinToString(" · "), color = TextMuted)
+                                Text(note.guestPhone.orEmpty(), color = TextMuted)
                             }
                             Spacer(Modifier.height(10.dp))
                             NoteContent(note.noteContent, people)
@@ -210,37 +222,53 @@ private fun NoteEditor(
     people: List<NoteMentionableUserDto>, peopleLoading: Boolean, peopleError: String?, onRetryPeople: () -> Unit,
     onClose: () -> Unit, onSaved: () -> Unit
 ) {
+    val context = LocalContext.current
     var content by remember { mutableStateOf(TextFieldValue(note?.noteContent.orEmpty(), TextRange(note?.noteContent?.length ?: 0))) }
     var guest by remember { mutableStateOf(note?.guestName.orEmpty()) }
     var phone by remember { mutableStateOf(note?.guestPhone.orEmpty()) }
     var count by remember { mutableStateOf(note?.guestCount?.toString() ?: "2") }
-    var table by remember { mutableStateOf(note?.tableNo.orEmpty()) }
+    var starts by remember { mutableStateOf(note?.targetDate ?: date) }
+    var ends by remember { mutableStateOf(note?.endDate ?: note?.targetDate ?: date) }
     var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
     var discard by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val phoneOk = category != "Reservation" || turkishMobile(phone)
     val changed = content.text != note?.noteContent.orEmpty() || guest != note?.guestName.orEmpty() || phone != note?.guestPhone.orEmpty() ||
-        table != note?.tableNo.orEmpty() || count != (note?.guestCount?.toString() ?: "2")
+        starts != (note?.targetDate ?: date) || ends != (note?.endDate ?: note?.targetDate ?: date) ||
+        count != (note?.guestCount?.toString() ?: "2")
+    fun pickDate(current: String, onPick: (String) -> Unit) {
+        val parts = current.split('-').map { it.toInt() }
+        DatePickerDialog(context, { _, year, month, day ->
+            onPick(String.format(Locale.ROOT, "%04d-%02d-%02d", year, month + 1, day))
+        }, parts[0], parts[1] - 1, parts[2]).show()
+    }
     fun dismiss() { if (!saving) { if (changed) discard = true else onClose() } }
-    LukaBottomSheet(onDismissRequest = { dismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
-        confirmValueChange = { value ->
-            if (saving) false else if (value == SheetValue.Hidden && changed) { discard = true; false } else true
-        }), containerColor = BgScreenTop) {
+    LukaBottomSheet(onDismissRequest = { dismiss() }, sheetState = sheetState, containerColor = BgScreenTop) {
         Column(Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.82f).dp).imePadding().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (note == null) "${noteCategories[category]} ekle" else "Notu düzenle", style = MaterialTheme.typography.titleLarge, color = TextMain)
-            Text("$date · @ ile ekipten birine haber verin", color = TextMuted, style = MaterialTheme.typography.bodyMedium)
+            Text("Seçilen günlerde tekrarlar. @ ile ekipten birine haber verin.", color = TextMuted, style = MaterialTheme.typography.bodyMedium)
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { pickDate(starts) { starts = it; if (ends < it) ends = it } }, enabled = !saving, modifier = Modifier.weight(1f)) { Text("Başlangıç\n$starts") }
+                    OutlinedButton(onClick = { pickDate(ends) { if (it >= starts) ends = it } }, enabled = !saving, modifier = Modifier.weight(1f)) { Text("Bitiş\n$ends") }
+                }
                 if (category == "Reservation") {
                     OutlinedTextField(guest, { guest = it }, label = { Text("Misafir adı") }, enabled = !saving, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(phone, { phone = it }, label = { Text("Telefon (+905…) ") }, enabled = !saving, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(count, { count = it }, label = { Text("Kişi sayısı") }, enabled = !saving, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(table, { table = it }, label = { Text("Masa") }, enabled = !saving, singleLine = true, modifier = Modifier.weight(1f))
-                    }
+                    OutlinedTextField(
+                        phone, { phone = phoneDigits(it) }, label = { Text("Telefon") },
+                        enabled = !saving, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        isError = phone.isNotBlank() && !phoneOk,
+                        supportingText = { if (phone.isNotBlank() && !phoneOk) Text("Geçerli bir cep telefonu girin.") }
+                    )
+                    OutlinedTextField(count, { count = it.filter(Char::isDigit).take(3) }, label = { Text("Kişi sayısı") }, enabled = !saving, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
-                NoteMentionField(content, { content = it }, people, peopleLoading, peopleError, onRetryPeople, enabled = !saving)
+                NoteMentionField(content, { content = it }, people, peopleLoading, peopleError, onRetryPeople, enabled = !saving, showSuggestions = false)
                 saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
+            NoteMentionSuggestions(content, { content = it }, people, peopleLoading, peopleError, onRetryPeople, enabled = !saving)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { dismiss() }, enabled = !saving, modifier = Modifier.weight(1f)) { Text("Vazgeç") }
                 Button(onClick = {
@@ -248,10 +276,11 @@ private fun NoteEditor(
                         saving = true
                         saveError = null
                         try {
-                            val command = CreateOperationalNoteCommand(category, note?.targetDate ?: date,
+                            val command = CreateOperationalNoteCommand(category, starts,
                                 guestName = guest.trim().takeIf { category == "Reservation" }, guestPhone = phone.trim().takeIf { category == "Reservation" },
-                                guestCount = count.toIntOrNull().takeIf { category == "Reservation" }, tableNo = table.trim().ifBlank { null },
-                                noteContent = content.text.trim(), mentionedUserIds = noteMentionIds(content.text, people))
+                                guestCount = count.toIntOrNull().takeIf { category == "Reservation" }, tableNo = null,
+                                noteContent = content.text.trim(), mentionedUserIds = noteMentionIds(content.text, people),
+                                endDate = ends.takeIf { it > starts })
                             val response = if (note == null) service.createNote(command) else service.updateNote(note.id, command)
                             if (response.isSuccessful) { LukaFeedback.show(if (note == null) "Not eklendi" else "Not güncellendi"); onSaved() }
                             else saveError = apiErrorMessage(response.errorBody()?.string(), "Not kaydedilemedi. Alanları kontrol edin (${response.code()}).")
@@ -259,8 +288,8 @@ private fun NoteEditor(
                         } catch (_: IOException) { saveError = "Sunucuya ulaşılamadı. Yazdıklarınız korunuyor."
                         } finally { saving = false }
                     }
-                }, enabled = !saving && !peopleLoading && peopleError == null && content.text.trim().length in 3..2000 &&
-                    (category != "Reservation" || (guest.isNotBlank() && phone.isNotBlank() && (count.toIntOrNull() ?: 0) >= 1)), modifier = Modifier.weight(1f)) {
+                }, enabled = !saving && !peopleLoading && peopleError == null && content.text.trim().length in 3..2000 && ends >= starts &&
+                    (category != "Reservation" || (guest.isNotBlank() && phoneOk && (count.toIntOrNull() ?: 0) >= 1)), modifier = Modifier.weight(1f)) {
                     Text(if (saving) "Kaydediliyor…" else "Kaydet", color = LocalContentColor.current)
                 }
             }
@@ -268,8 +297,14 @@ private fun NoteEditor(
             Spacer(Modifier.height(12.dp))
         }
     }
-    if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("Değişikliklerden vazgeçilsin mi?") },
+    if (discard) AlertDialog(onDismissRequest = {
+        discard = false
+        scope.launch { sheetState.show() }
+    }, title = { Text("Değişikliklerden vazgeçilsin mi?") },
         text = { Text("Kaydedilmemiş değişiklikler silinecek.") },
         confirmButton = { TextButton(onClick = onClose) { Text("Değişiklikleri sil") } },
-        dismissButton = { TextButton(onClick = { discard = false }) { Text("Yazmaya devam et") } })
+        dismissButton = { TextButton(onClick = {
+            discard = false
+            scope.launch { sheetState.show() }
+        }) { Text("Yazmaya devam et") } })
 }

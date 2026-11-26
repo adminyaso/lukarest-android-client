@@ -252,13 +252,7 @@ fun StaffRequestsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = when (req.requestType) {
-                                            "ShiftHourChange" -> "Vardiya Takas / Saat Talebi"
-                                            "WeeklyOffDayChange" -> "Haftalık İzin Değişimi"
-                                            "AnnualLeave" -> "Yıllık İzin Talebi"
-                                            "ExcusedLeave" -> "Mazeret İzni"
-                                            else -> req.requestType
-                                        },
+                                        text = requestTypeLabel(req.requestType),
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = TextMain

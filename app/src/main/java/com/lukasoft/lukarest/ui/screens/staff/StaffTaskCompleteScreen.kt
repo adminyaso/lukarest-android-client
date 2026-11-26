@@ -258,6 +258,26 @@ fun StaffTaskCompleteScreen(
                 )
             }
 
+            val proofs = task?.proofMedia.orEmpty()
+            if (proofs.isNotEmpty()) {
+                LukaCard {
+                    Text("Gönderdiğin kanıt", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextMain)
+                    proofs.groupBy { it.submissionIndex }.toSortedMap().forEach { (round, group) ->
+                        Spacer(Modifier.height(8.dp))
+                        Text("$round. gönderim", color = StaffGradStart, fontWeight = FontWeight.SemiBold)
+                        group.forEach { proof ->
+                            val isVideo = proof.mediaType.startsWith("video/")
+                            TextButton(onClick = {
+                                scope.launch {
+                                    val error = com.lukasoft.lukarest.ui.components.openTaskProof(context, taskId, proof)
+                                    if (error != null) LukaFeedback.show(error)
+                                }
+                            }) { Text(if (isVideo) "Videoyu aç" else "Fotoğrafı aç") }
+                        }
+                    }
+                }
+            }
+
             task?.reviewNote?.let { Text("Yönetici notu: $it", color = MaterialTheme.colorScheme.error) }
             if (task != null && (task.mediaRequired || task.requiresApproval)) {
                 LukaCard {

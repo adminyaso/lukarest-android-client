@@ -90,6 +90,7 @@ fun BossDashboardScreen(
     var branches by remember { mutableStateOf<List<BranchDto>>(emptyList()) }
     var dashboardErrors by remember { mutableStateOf(emptySet<String>()) }
     var showBranchDialog by remember { mutableStateOf(false) }
+    var roster by remember { mutableStateOf<String?>(null) }
     var switchingBranch by remember { mutableStateOf(false) }
     var branchError by remember { mutableStateOf<String?>(null) }
     var dashboardJob by remember { mutableStateOf<Job?>(null) }
@@ -261,59 +262,23 @@ fun BossDashboardScreen(
                     onActionClick = { menuOpen = true }
                 )
                 Box(Modifier.align(Alignment.BottomEnd).width(48.dp)) {
-                    DropdownMenu(
+                    BossManagementMenu(
                         expanded = menuOpen,
-                        onDismissRequest = { menuOpen = false },
-                        modifier = Modifier.width(248.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        containerColor = White,
-                        border = BorderStroke(1.dp, BorderSoft)
-                    ) {
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .padding(horizontal = 8.dp)
-                                .background(PillBlue.bg, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            Text("Yönetim menüsü", style = MaterialTheme.typography.titleSmall, color = BossGradStart)
-                            Text(
-                                activeBranchName ?: "Aktif şube seçilmedi",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSoft,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        val destinations = listOf(
-                            Triple("Vardiyalar", Icons.Default.CalendarMonth, onNavigateToShifts),
-                            Triple("Görevler", Icons.Default.TaskAlt, onNavigateToTasks),
-                            Triple("Talepler", Icons.Default.ListAlt, onNavigateToRequests),
-                            Triple("Personel yönetimi", Icons.Default.People, onNavigateToStaff),
-                            Triple("Operasyon defteri", Icons.Default.Description, onNavigateToNotes),
-                            Triple("Bildirimler", Icons.Default.Notifications, onOpenNotifications)
-                        )
-                        destinations.forEach { (label, icon, navigate) ->
-                            DashboardMenuItem(label, icon) {
-                                menuOpen = false
-                                navigate()
-                            }
-                        }
-                        DashboardMenuItem("Şubeleri yönet", Icons.Default.Storefront) {
-                            menuOpen = false
-                            onNavigateToBranches()
-                        }
-                        HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = BorderSoft)
-                        DashboardMenuItem("Şube değiştir", Icons.Default.Storefront) {
-                            menuOpen = false
+                        branchName = activeBranchName,
+                        onDismiss = { menuOpen = false },
+                        onShifts = onNavigateToShifts,
+                        onTasks = onNavigateToTasks,
+                        onRequests = onNavigateToRequests,
+                        onStaff = onNavigateToStaff,
+                        onNotes = onNavigateToNotes,
+                        onNotifications = onOpenNotifications,
+                        onBranches = onNavigateToBranches,
+                        onSwitchBranch = {
                             branchError = null
                             showBranchDialog = true
-                        }
-                        if (AuthStore.globalRole.collectAsState().value == "CompanyOwner") DashboardMenuItem("Çıkış yap", Icons.AutoMirrored.Filled.Logout, destructive = true) {
-                            menuOpen = false
-                            onLogout()
-                        }
-                    }
+                        },
+                        onLogout = onLogout
+                    )
                 }
             }
         },
@@ -448,7 +413,17 @@ fun BossDashboardScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(person.fullName, color = TextMain, fontWeight = FontWeight.SemiBold)
-                            Text("${person.cells.count { it.hasPlannedShift() }} vardiya", color = TextMuted, fontSize = 12.sp)
+                            val row = timesheet.find { it.userId == person.userId }
+                            val live = when {
+                                row?.openBreakStartedAtUtc != null -> "Molada"
+                                row?.clockInUtc != null && row.clockOutUtc == null -> "Vardiyada"
+                                row?.clockOutUtc != null -> "Dışarıda"
+                                else -> null
+                            }
+                            Text(
+                                listOfNotNull("${person.cells.count { it.hasPlannedShift() }} vardiya", live).joinToString(" · "),
+                                color = TextMuted, fontSize = 12.sp
+                            )
                         }
                         Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, tint = BossGradStart)
                     }
@@ -481,7 +456,7 @@ fun BossDashboardScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val activeInShift = timesheet.count { it.clockInUtc != null && it.clockOutUtc == null }
+                    val activeInShift = timesheet.count { it.clockInUtc != null && it.clockOutUtc == null && it.openBreakStartedAtUtc == null }
                     val totalStaffCount = if (timesheet.isNotEmpty()) timesheet.size else staffList.size
                     val timesheetUnavailable = timesheetLoaded != true
                     val tasksUnavailable = "Görevler" in dashboardErrors || isRefreshing && tasks.isEmpty()
@@ -489,7 +464,10 @@ fun BossDashboardScreen(
 
 
                     // KPI 1 - Canlı Puantaj
-                    LukaCard(modifier = Modifier.weight(1f), contentPadding = PaddingValues(10.dp)) {
+                    LukaCard(
+                        modifier = Modifier.weight(1f).clickable { roster = "shift" },
+                        contentPadding = PaddingValues(10.dp)
+                    ) {
                         Row(verticalAlignment = Alignment.Bottom) {
                             Text(text = if (timesheetUnavailable) "—" else "$activeInShift", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = BossGradStart)
                             Text(text = if (timesheetUnavailable) "" else " / $totalStaffCount", fontSize = 12.sp, color = TextMuted)
@@ -499,6 +477,25 @@ fun BossDashboardScreen(
                                 timesheetLoaded == false -> "puantaj alınamadı"
                                 timesheetLoaded == null -> "yükleniyor..."
                                 else -> "aktif vardiyada"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextMuted
+                        )
+                    }
+
+
+                    LukaCard(
+                        modifier = Modifier.weight(1f).clickable { roster = "break" },
+                        contentPadding = PaddingValues(10.dp)
+                    ) {
+                        val onBreakCount = timesheet.count { it.openBreakStartedAtUtc != null }
+                        Text(text = if (timesheetUnavailable) "—" else "$onBreakCount", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = BossGradStart)
+                        Text(
+                            text = when {
+                                timesheetLoaded == false -> "puantaj alınamadı"
+                                timesheetLoaded == null -> "yükleniyor..."
+                                else -> "molada"
                             },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -556,24 +553,6 @@ fun BossDashboardScreen(
                 }
             }
 
-            val onBreak = timesheet.filter { it.openBreakStartedAtUtc != null }
-            if (onBreak.isNotEmpty()) {
-                item {
-                    LukaCard(elevation = 0.dp) {
-                        Text("Moladaki personel", style = MaterialTheme.typography.titleMedium, color = BossGradStart)
-                        onBreak.forEach { person ->
-                            Text(
-                                "${person.fullName} · ${person.openBreakStartedAtUtc?.let(DateUtils::formatUtcTimestamp).orEmpty()}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextMain,
-                                modifier = Modifier.padding(top = 8.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Doğum Günü Bildirim Kartı (Varsa)
             if (upcomingBirthdays.isNotEmpty() || "Doğum günleri" in dashboardErrors) {
                 item {
                     LukaCard(backgroundColor = Color(0xFFFFF7ED)) {
@@ -604,6 +583,27 @@ fun BossDashboardScreen(
 
             item { Spacer(modifier = Modifier.height(8.dp)) }
         }
+    }
+
+    if (roster != null) {
+        val peopleOnRoster = if (roster == "break") {
+            timesheet.filter { it.openBreakStartedAtUtc != null }
+        } else {
+            timesheet.filter { it.clockInUtc != null && it.clockOutUtc == null && it.openBreakStartedAtUtc == null }
+        }
+        AlertDialog(
+            onDismissRequest = { roster = null },
+            title = { Text(if (roster == "break") "Molada" else "Aktif vardiyada") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (peopleOnRoster.isEmpty()) Text("Şu an kimse yok.", color = TextMuted)
+                    peopleOnRoster.forEach { person ->
+                        Text(person.fullName, color = TextMain)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { roster = null }) { Text("Kapat") } }
+        )
     }
 
     if (showBranchDialog) {
@@ -661,6 +661,57 @@ fun BossDashboardScreen(
         )
     }
 }
+}
+
+@Composable
+fun BossManagementMenu(
+    expanded: Boolean,
+    branchName: String?,
+    onDismiss: () -> Unit,
+    onShifts: () -> Unit,
+    onTasks: () -> Unit,
+    onRequests: () -> Unit,
+    onStaff: () -> Unit,
+    onNotes: () -> Unit,
+    onNotifications: () -> Unit,
+    onBranches: () -> Unit,
+    onSwitchBranch: () -> Unit,
+    onLogout: () -> Unit
+) {
+    val owner = AuthStore.globalRole.collectAsState().value == "CompanyOwner"
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        modifier = Modifier.width(248.dp),
+        shape = RoundedCornerShape(16.dp),
+        containerColor = White,
+        border = BorderStroke(1.dp, BorderSoft)
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .background(PillBlue.bg, RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Text("Yönetim menüsü", style = MaterialTheme.typography.titleSmall, color = BossGradStart)
+            Text(branchName ?: "Aktif şube seçilmedi", style = MaterialTheme.typography.bodySmall, color = TextSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(4.dp))
+        listOf(
+            Triple("Vardiyalar", Icons.Default.CalendarMonth, onShifts),
+            Triple("Görevler", Icons.Default.TaskAlt, onTasks),
+            Triple("Talepler", Icons.Default.ListAlt, onRequests),
+            Triple("Personel yönetimi", Icons.Default.People, onStaff),
+            Triple("Operasyon defteri", Icons.Default.Description, onNotes),
+            Triple("Bildirimler", Icons.Default.Notifications, onNotifications)
+        ).forEach { (label, icon, navigate) ->
+            DashboardMenuItem(label, icon) { onDismiss(); navigate() }
+        }
+        DashboardMenuItem("Şubeleri yönet", Icons.Default.Storefront) { onDismiss(); onBranches() }
+        HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = BorderSoft)
+        DashboardMenuItem("Şube değiştir", Icons.Default.Storefront) { onDismiss(); onSwitchBranch() }
+        if (owner) DashboardMenuItem("Çıkış yap", Icons.AutoMirrored.Filled.Logout, destructive = true) { onDismiss(); onLogout() }
+    }
 }
 
 @Composable

@@ -382,7 +382,9 @@ fun BossTasksScreen(
                 }
                 if (task.proofMedia.isNotEmpty()) {
                     Text("Görev kanıtları (${task.proofMedia.size})", style = MaterialTheme.typography.titleSmall, color = BossGradStart)
-                    task.proofMedia.forEachIndexed { index, proof ->
+                    task.proofMedia.groupBy { it.submissionIndex }.toSortedMap().forEach { (round, proofs) ->
+                        Text("$round. gönderim", style = MaterialTheme.typography.labelLarge, color = TextMain)
+                        proofs.forEach { proof ->
                         val isVideo = proof.mediaType.startsWith("video/")
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
@@ -390,26 +392,8 @@ fun BossTasksScreen(
                             color = White,
                             onClick = {
                                 coroutineScope.launch {
-                                    try {
-                                        val response = ApiClient.tasksService.downloadTaskMedia(task.id, proof.id)
-                                        val bytes = if (response.isSuccessful) response.body()?.let { body ->
-                                            withContext(Dispatchers.IO) { body.bytes() }
-                                        } else null
-                                        if (!response.isSuccessful || bytes == null || bytes.isEmpty()) {
-                                            snackbar.showSnackbar("Kanıt açılamadı (${response.code()}).")
-                                        } else {
-                                            val file = withContext(Dispatchers.IO) {
-                                                val dir = File(context.cacheDir, "task-proofs").apply { mkdirs() }
-                                                File(dir, "${proof.id}.${if (isVideo) "mp4" else "jpg"}").apply { writeBytes(bytes) }
-                                            }
-                                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                            val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, proof.mediaType)
-                                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            context.startActivity(view)
-                                        }
-                                    } catch (_: Exception) {
-                                        snackbar.showSnackbar("Kanıt dosyası açılamadı.")
-                                    }
+                                    val error = com.lukasoft.lukarest.ui.components.openTaskProof(context, task.id, proof)
+                                    if (error != null) snackbar.showSnackbar(error)
                                 }
                             }
                         ) {
@@ -420,11 +404,12 @@ fun BossTasksScreen(
                             ) {
                                 Icon(if (isVideo) Icons.Default.Videocam else Icons.Default.CameraAlt, null, tint = BossGradStart)
                                 Column(Modifier.weight(1f)) {
-                                    Text("${index + 1}. ${if (isVideo) "Video" else "Fotoğraf"}", style = MaterialTheme.typography.titleSmall, color = TextMain)
+                                    Text(if (isVideo) "Video" else "Fotoğraf", style = MaterialTheme.typography.titleSmall, color = TextMain)
                                     Text("Görüntülemek için dokun", style = MaterialTheme.typography.bodySmall, color = TextMuted)
                                 }
                                 Icon(Icons.Default.OpenInNew, null, tint = TextMuted, modifier = Modifier.size(18.dp))
                             }
+                        }
                         }
                     }
                 } else if (task.mediaRequired) {

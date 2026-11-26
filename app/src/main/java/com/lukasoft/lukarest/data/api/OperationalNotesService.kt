@@ -17,7 +17,8 @@ data class OperationalNoteDto(
     @SerializedName("authorFullName") val authorFullName: String,
     @SerializedName("createdAtUtc") val createdAtUtc: String,
     @SerializedName("branchId") val branchId: String? = null,
-    @SerializedName("mentionedUserIds") val mentionedUserIds: List<String>? = null
+    @SerializedName("mentionedUserIds") val mentionedUserIds: List<String>? = null,
+    @SerializedName("endDate") val endDate: String? = null
 )
 
 data class NoteMentionableUserDto(val userId: String, val fullName: String, val handle: String, val isOwner: Boolean)
@@ -30,7 +31,8 @@ data class CreateOperationalNoteCommand(
     @SerializedName("guestCount") val guestCount: Int? = null,
     @SerializedName("tableNo") val tableNo: String? = null,
     @SerializedName("noteContent") val noteContent: String,
-    @SerializedName("mentionedUserIds") val mentionedUserIds: List<String> = emptyList()
+    @SerializedName("mentionedUserIds") val mentionedUserIds: List<String> = emptyList(),
+    @SerializedName("endDate") val endDate: String? = null
 )
 
 interface OperationalNotesService {

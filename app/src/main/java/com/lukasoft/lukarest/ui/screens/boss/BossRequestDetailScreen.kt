@@ -170,15 +170,7 @@ fun BossRequestDetailScreen(
                             Text(text = req?.staffFullName ?: "Personel", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextMain)
                             Text("Öncelik: ${com.lukasoft.lukarest.ui.components.priorityLabels[req?.priority] ?: req?.priority.orEmpty()}", fontSize = 12.sp, color = TextMain)
                             Text(
-                                text = when (req?.requestType) {
-                                    "ShiftHourChange" -> "Vardiya Saati Değişikliği"
-                                    "WeeklyOffDayChange" -> "Haftalık İzin Değişimi"
-                                    "AnnualLeave" -> "Yıllık İzin Talebi"
-                                    "ExcusedLeave" -> "Mazeret İzni"
-                                    "StockDepletion" -> "Stok Tükenme Bildirimi"
-                                    "EquipmentFault" -> "Ekipman Arızası"
-                                    else -> req?.requestType ?: "Talep"
-                                },
+                                text = com.lukasoft.lukarest.ui.components.requestTypeLabel(req?.requestType.orEmpty()),
                                 fontSize = 12.sp,
                                 color = TextMuted
                             )
@@ -307,12 +299,7 @@ fun BossRequestDetailScreen(
                         )
                         Text(
                             text = listOfNotNull(
-                                "Tip: " + when (req.requestType) {
-                                    "StockDepletion" -> "Stok eksikliği"
-                                    "EquipmentFault" -> "Ekipman arızası"
-                                    "GeneralNeed" -> "Genel ihtiyaç"
-                                    else -> req.requestType
-                                },
+                                "Tip: " + com.lukasoft.lukarest.ui.components.requestTypeLabel(req.requestType),
                                 isDetail.quantity?.let { "Miktar: $it" }
                             ).joinToString(" · "),
                             fontSize = 13.sp,

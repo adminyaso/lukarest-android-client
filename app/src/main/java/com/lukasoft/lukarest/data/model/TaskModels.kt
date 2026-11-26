@@ -47,7 +47,8 @@ data class TaskItem(
     val group: String = "a", // "a" veya "b"
     val completionRule: String = "Each",
     val requiredCount: Int = 1,
-    val completedCount: Int = 0
+    val completedCount: Int = 0,
+    val reminderArmed: Boolean = false
 ) {
     val isShared: Boolean get() = completionRule == "Quota"
 }
